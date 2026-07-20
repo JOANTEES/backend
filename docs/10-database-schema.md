@@ -51,8 +51,8 @@ Contains all product information for the catalog (Enhanced with pricing, variant
 - `price`: DECIMAL(10, 2)
 - `discount_price`: DECIMAL(10, 2)
 - `discount_percent`: DECIMAL(5, 2)
-- `brand_id`: INTEGER REFERENCES brands(id)
-- `category_id`: INTEGER REFERENCES categories(id)
+- `brand_id`: INTEGER REFERENCES brands(id), nullable; cleared when an associated brand is permanently deleted
+- `category_id`: INTEGER REFERENCES categories(id), nullable; cleared when an associated category is permanently deleted
 - `category`: VARCHAR(100) (Legacy field)
 - `image_url`: VARCHAR(500)
 - `stock_quantity`: INTEGER

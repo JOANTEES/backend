@@ -5,7 +5,7 @@ These endpoints handle the management of product brands. Brands help organize pr
 ## Brand Features
 
 - **Brand Information:** Name, description, and logo
-- **Active Status:** Soft delete functionality (deactivate instead of hard delete)
+- **Active Status:** Controls whether a brand is visible to customers
 - **Product Association:** Brands can be linked to products
 - **Public Access:** Customers can view active brands
 - **Admin Management:** Full CRUD operations for administrators
@@ -234,18 +234,17 @@ These endpoints handle the management of product brands. Brands help organize pr
 ### 5. Delete Brand (Admin Only)
 
 - **URL:** `DELETE /api/brands/:id`
-- **Description:** Soft deletes a brand (sets is_active to false)
+- **Description:** Permanently deletes a brand. Any products linked to it, including inactive products, are retained with their `brand_id` cleared. Order history is unaffected because order items store a snapshot of the purchased product details.
 - **Headers:** `Authorization: Bearer <ADMIN_JWT_TOKEN>`
 - **Parameters:** `:id` - Brand ID (number)
 - **Response (200):**
   ```json
   {
     "success": true,
-    "message": "Brand deleted successfully",
+    "message": "Brand permanently deleted successfully",
     "brand": {
       "id": "1",
-      "name": "Nike",
-      "isActive": false
+      "name": "Nike"
     }
   }
   ```
@@ -259,14 +258,7 @@ These endpoints handle the management of product brands. Brands help organize pr
 }
 ```
 
-**Error Response (409) - Brand in Use:**
-
-```json
-{
-  "success": false,
-  "message": "Cannot delete brand. It is being used by products. Deactivate it instead."
-}
-```
+**Deletion behavior:** The operation is transactional: either the brand is deleted and all affected product links are cleared, or no changes are applied.
 
 ## Frontend Integration Notes
 
@@ -291,9 +283,9 @@ For product filtering, the frontend can:
 For admin interfaces:
 
 1. Display brands in a table with edit/delete actions
-2. Show brand usage count (how many products use this brand)
-3. Prevent deletion of brands that are in use by products
-4. Use soft delete (deactivate) instead of hard delete
+2. Warn the administrator that deletion is permanent and removes the brand from product filters and dropdowns
+3. Explain that linked products remain but will no longer have a brand assigned
+4. Use `PUT /api/brands/:id` with `is_active: false` when the intended action is to hide a brand temporarily rather than delete it permanently
 
 ## Error Handling
 

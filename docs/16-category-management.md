@@ -8,7 +8,7 @@ These endpoints handle the management of product categories with hierarchical su
 - **Tree View:** Get categories as a nested tree structure
 - **Flat List:** Get categories as a flat list for dropdowns/filters
 - **Sort Order:** Customizable ordering within each level
-- **Active Status:** Soft delete functionality (deactivate instead of hard delete)
+- **Active Status:** Controls whether a category is visible to customers
 - **Product Association:** Categories can be linked to products
 - **Public Access:** Customers can view active categories
 - **Admin Management:** Full CRUD operations for administrators
@@ -374,18 +374,17 @@ These endpoints handle the management of product categories with hierarchical su
 ### 7. Delete Category (Admin Only)
 
 - **URL:** `DELETE /api/categories/:id`
-- **Description:** Soft deletes a category (sets is_active to false)
+- **Description:** Permanently deletes a category. Products linked to it, including inactive products, are retained with their `category_id` cleared. Direct child categories are retained and promoted to top-level categories. Order history is unaffected because order items store a snapshot of the purchased product details.
 - **Headers:** `Authorization: Bearer <ADMIN_JWT_TOKEN>`
 - **Parameters:** `:id` - Category ID (number)
 - **Response (200):**
   ```json
   {
     "success": true,
-    "message": "Category deleted successfully",
+    "message": "Category permanently deleted successfully",
     "category": {
       "id": "1",
-      "name": "Men's Apparel",
-      "isActive": false
+      "name": "Men's Apparel"
     }
   }
   ```
@@ -399,23 +398,7 @@ These endpoints handle the management of product categories with hierarchical su
 }
 ```
 
-**Error Response (409) - Has Subcategories:**
-
-```json
-{
-  "success": false,
-  "message": "Cannot delete category. It has active subcategories. Deactivate them first or move them to another parent."
-}
-```
-
-**Error Response (409) - Category in Use:**
-
-```json
-{
-  "success": false,
-  "message": "Cannot delete category. It is being used by products. Deactivate it instead."
-}
-```
+**Deletion behavior:** The operation is transactional: child categories are promoted, product links are cleared, and the category is deleted together. If any part fails, no changes are applied.
 
 ## Frontend Integration Notes
 
@@ -448,10 +431,9 @@ For product filtering:
 For admin interfaces:
 
 1. Display categories in a tree table with edit/delete actions
-2. Show category usage count (how many products use this category)
-3. Prevent deletion of categories that have subcategories or are in use
-4. Use soft delete (deactivate) instead of hard delete
-5. Allow drag-and-drop reordering using `sort_order`
+2. Warn the administrator that deletion is permanent; linked products will become uncategorized and direct child categories will become top-level categories
+3. Use `PUT /api/categories/:id` with `is_active: false` when the intended action is to hide a category temporarily rather than delete it permanently
+4. Allow drag-and-drop reordering using `sort_order`
 
 ### Breadcrumb Navigation
 
