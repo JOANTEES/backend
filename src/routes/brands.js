@@ -297,9 +297,12 @@ router.put(
   }
 );
 
-// DELETE brand (admin only) - Soft delete
+// DELETE brand (admin only) - permanently removes the brand while preserving products and order history
 router.delete("/:id", adminAuth, async (req, res) => {
+  let client;
+
   try {
+    client = await pool.connect();
     const brandId = parseInt(req.params.id);
 
     if (isNaN(brandId)) {
@@ -309,55 +312,49 @@ router.delete("/:id", adminAuth, async (req, res) => {
       });
     }
 
-    // Check if brand exists
-    const existingBrand = await pool.query(
-      "SELECT id, name FROM brands WHERE id = $1",
+    await client.query("BEGIN");
+
+    // Clear product references first. Products, including inactive ones, are kept
+    // so their order-item snapshots and product history remain intact.
+    await client.query("UPDATE products SET brand_id = NULL WHERE brand_id = $1", [
+      brandId,
+    ]);
+
+    const deletedBrand = await client.query(
+      "DELETE FROM brands WHERE id = $1 RETURNING id, name",
       [brandId]
     );
 
-    if (existingBrand.rows.length === 0) {
+    if (deletedBrand.rows.length === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({
         success: false,
         message: "Brand not found",
       });
     }
 
-    // Check if brand is used by any products
-    const productsUsingBrand = await pool.query(
-      "SELECT COUNT(*) as count FROM products WHERE brand_id = $1",
-      [brandId]
-    );
-
-    if (parseInt(productsUsingBrand.rows[0].count) > 0) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "Cannot delete brand. It is being used by products. Deactivate it instead.",
-      });
-    }
-
-    // Soft delete - set is_active to false
-    const deletedBrand = await pool.query(
-      "UPDATE brands SET is_active = false, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, name, is_active",
-      [brandId]
-    );
+    await client.query("COMMIT");
 
     res.json({
       success: true,
-      message: "Brand deleted successfully",
+      message: "Brand permanently deleted successfully",
       brand: {
         id: deletedBrand.rows[0].id.toString(),
         name: deletedBrand.rows[0].name,
-        isActive: deletedBrand.rows[0].is_active,
       },
     });
   } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK");
+    }
     console.error("Error deleting brand:", error);
     res.status(500).json({
       success: false,
       message: "Server error while deleting brand",
       error: error.message,
     });
+  } finally {
+    client?.release();
   }
 });
 

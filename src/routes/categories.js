@@ -480,9 +480,12 @@ router.put(
   }
 );
 
-// DELETE category (admin only) - Soft delete
+// DELETE category (admin only) - permanently removes the category while preserving products and order history
 router.delete("/:id", adminAuth, async (req, res) => {
+  let client;
+
   try {
+    client = await pool.connect();
     const categoryId = parseInt(req.params.id);
 
     if (isNaN(categoryId)) {
@@ -492,69 +495,57 @@ router.delete("/:id", adminAuth, async (req, res) => {
       });
     }
 
-    // Check if category exists
-    const existingCategory = await pool.query(
-      "SELECT id, name FROM categories WHERE id = $1",
+    await client.query("BEGIN");
+
+    // Keep child categories, but promote them to top-level categories. This avoids
+    // the parent_id ON DELETE CASCADE constraint deleting them with their parent.
+    await client.query(
+      "UPDATE categories SET parent_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE parent_id = $1",
       [categoryId]
     );
 
-    if (existingCategory.rows.length === 0) {
+    // Clear product references first. Products, including inactive ones, are kept
+    // so their order-item snapshots and product history remain intact.
+    await client.query(
+      "UPDATE products SET category_id = NULL WHERE category_id = $1",
+      [categoryId]
+    );
+
+    const deletedCategory = await client.query(
+      "DELETE FROM categories WHERE id = $1 RETURNING id, name",
+      [categoryId]
+    );
+
+    if (deletedCategory.rows.length === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({
         success: false,
         message: "Category not found",
       });
     }
 
-    // Check if category has subcategories
-    const subcategoriesResult = await pool.query(
-      "SELECT COUNT(*) as count FROM categories WHERE parent_id = $1 AND is_active = true",
-      [categoryId]
-    );
-
-    if (parseInt(subcategoriesResult.rows[0].count) > 0) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "Cannot delete category. It has active subcategories. Deactivate them first or move them to another parent.",
-      });
-    }
-
-    // Check if category is used by any products
-    const productsUsingCategory = await pool.query(
-      "SELECT COUNT(*) as count FROM products WHERE category_id = $1",
-      [categoryId]
-    );
-
-    if (parseInt(productsUsingCategory.rows[0].count) > 0) {
-      return res.status(409).json({
-        success: false,
-        message:
-          "Cannot delete category. It is being used by products. Deactivate it instead.",
-      });
-    }
-
-    // Soft delete - set is_active to false
-    const deletedCategory = await pool.query(
-      "UPDATE categories SET is_active = false, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING id, name, is_active",
-      [categoryId]
-    );
+    await client.query("COMMIT");
 
     res.json({
       success: true,
-      message: "Category deleted successfully",
+      message: "Category permanently deleted successfully",
       category: {
         id: deletedCategory.rows[0].id.toString(),
         name: deletedCategory.rows[0].name,
-        isActive: deletedCategory.rows[0].is_active,
       },
     });
   } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK");
+    }
     console.error("Error deleting category:", error);
     res.status(500).json({
       success: false,
       message: "Server error while deleting category",
       error: error.message,
     });
+  } finally {
+    client?.release();
   }
 });
 
