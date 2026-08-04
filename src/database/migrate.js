@@ -152,6 +152,10 @@ async function migrate() {
     "CREATE INDEX IF NOT EXISTS idx_payments_booking_id ON payments(booking_id);",
     "CREATE INDEX IF NOT EXISTS idx_payments_order_id ON payments(order_id);",
     "CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);",
+    // A Paystack event can be delivered more than once. Keep a single payment
+    // record for each provider-issued reference while allowing manual payments
+    // (which have no provider reference).
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_provider_reference ON payments(provider, provider_reference) WHERE provider_reference IS NOT NULL;",
 
     // Checkout sessions for pre-payment flow (create order after payment success)
     `CREATE TABLE IF NOT EXISTS checkout_sessions (
@@ -432,6 +436,8 @@ async function migrate() {
     "CREATE INDEX IF NOT EXISTS idx_orders_pickup_location ON orders(pickup_location_id);",
     "CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);",
     "CREATE INDEX IF NOT EXISTS idx_orders_order_number ON orders(order_number);",
+    // One payment attempt must create at most one order, even if a webhook is retried.
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_orders_payment_reference ON orders(payment_reference) WHERE payment_reference IS NOT NULL;",
 
     // Enhanced indexes for order_items
     "CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);",
