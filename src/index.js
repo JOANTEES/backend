@@ -66,6 +66,13 @@ app.use(
     credentials: true,
   })
 ); // Enable CORS for all routes
+
+// Paystack signs the exact request bytes. This must be registered before the
+// global JSON parser so the webhook handler receives a Buffer to verify.
+app.use(
+  "/api/payments/paystack/webhook",
+  express.raw({ type: "application/json" })
+);
 app.use(express.json()); // Parse JSON bodies
 app.use(express.urlencoded({ extended: true })); // Parse URL-encoded bodies
 

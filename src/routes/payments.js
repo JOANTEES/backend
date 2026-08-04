@@ -133,7 +133,6 @@ router.post("/paystack/initialize-session", async (req, res) => {
 // POST /api/payments/paystack/webhook - Paystack webhook handler
 router.post(
   "/paystack/webhook",
-  express.raw({ type: "application/json" }),
   async (req, res) => {
     try {
       const signature = req.header("x-paystack-signature");
