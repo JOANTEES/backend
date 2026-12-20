@@ -78,7 +78,7 @@ router.get("/product/:productId", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching product variants",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -136,7 +136,7 @@ router.get("/:id", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching product variant",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -259,7 +259,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Server error while creating product variant",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -450,7 +450,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating product variant",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -529,7 +529,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while deleting product variant",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -599,7 +599,7 @@ router.get("/product/:productId/stock", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching product stock levels",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -677,7 +677,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating stock quantity",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }

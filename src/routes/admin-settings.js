@@ -49,7 +49,7 @@ router.get("/", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching settings",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -162,7 +162,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating settings",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }

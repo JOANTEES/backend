@@ -1,11 +1,15 @@
 const express = require("express");
 const { Pool } = require("pg");
 const { body, validationResult } = require("express-validator");
-const adminAuth = require("../middleware/auth");
+const { adminAuth } = require("../middleware/auth");
 
 require("dotenv").config();
 
 const router = express.Router();
+
+// Every customer route returns personal data (names, emails, phones,
+// purchase history), so the whole router is admin-only.
+router.use(adminAuth);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: {
@@ -155,7 +159,7 @@ router.get("/", async (req, res) => {
     console.error("Error fetching customers:", error);
     res.status(500).json({
       message: "Server error while fetching customers",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -185,7 +189,7 @@ router.get("/segments", async (req, res) => {
     console.error("Error fetching customer segments:", error);
     res.status(500).json({
       message: "Server error while fetching customer segments",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -219,7 +223,7 @@ router.get("/loyalty", async (req, res) => {
     console.error("Error fetching loyalty programs:", error);
     res.status(500).json({
       message: "Server error while fetching loyalty programs",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -259,7 +263,7 @@ router.get("/communications", async (req, res) => {
     console.error("Error fetching communication campaigns:", error);
     res.status(500).json({
       message: "Server error while fetching communication campaigns",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -291,7 +295,7 @@ router.get("/:id", async (req, res) => {
     console.error("Error fetching customer:", error);
     res.status(500).json({
       message: "Server error while fetching customer",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -356,7 +360,7 @@ router.get("/:id/purchases", async (req, res) => {
     console.error("Error fetching customer purchase history:", error);
     res.status(500).json({
       message: "Server error while fetching customer purchase history",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -398,7 +402,7 @@ router.get("/:id/activity", async (req, res) => {
     console.error("Error fetching customer activity:", error);
     res.status(500).json({
       message: "Server error while fetching customer activity",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

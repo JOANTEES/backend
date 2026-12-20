@@ -189,7 +189,7 @@ router.get("/profit-margins", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch profit margins",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -209,19 +209,32 @@ router.get("/overall-metrics", adminAuth, async (req, res) => {
     // Get overall metrics
     const metricsResult = await pool.query(
       `
-      SELECT 
-        COUNT(DISTINCT o.id) as total_orders,
-        COUNT(DISTINCT o.user_id) as total_customers,
-        COALESCE(SUM(o.total_amount), 0) as total_revenue,
-        COALESCE(AVG(o.total_amount), 0) as average_order_value,
-        COALESCE(SUM(oi.quantity), 0) as total_items_sold,
-        COALESCE(SUM(oi.subtotal), 0) as gross_revenue,
-        COALESCE(SUM(p.cost_price * oi.quantity), 0) as total_cost,
-        COALESCE(SUM(oi.subtotal - (p.cost_price * oi.quantity)), 0) as gross_profit
-      FROM orders o
-      LEFT JOIN order_items oi ON o.id = oi.order_id
-      LEFT JOIN products p ON oi.product_id = p.id
-      ${dateWhere}
+      -- Order totals and item totals are summed separately: joining items
+      -- first would repeat each order's total once per line item.
+      WITH filtered AS (
+        SELECT o.* FROM orders o
+        ${dateWhere}
+      ),
+      item_totals AS (
+        SELECT
+          COALESCE(SUM(oi.quantity), 0) as total_items_sold,
+          COALESCE(SUM(oi.subtotal), 0) as gross_revenue,
+          COALESCE(SUM(p.cost_price * oi.quantity), 0) as total_cost,
+          COALESCE(SUM(oi.subtotal - (p.cost_price * oi.quantity)), 0) as gross_profit
+        FROM order_items oi
+        JOIN filtered f ON f.id = oi.order_id
+        LEFT JOIN products p ON oi.product_id = p.id
+      )
+      SELECT
+        (SELECT COUNT(*) FROM filtered) as total_orders,
+        (SELECT COUNT(DISTINCT user_id) FROM filtered) as total_customers,
+        (SELECT COALESCE(SUM(total_amount), 0) FROM filtered) as total_revenue,
+        (SELECT COALESCE(AVG(total_amount), 0) FROM filtered) as average_order_value,
+        it.total_items_sold,
+        it.gross_revenue,
+        it.total_cost,
+        it.gross_profit
+      FROM item_totals it
       `,
       params
     );
@@ -323,10 +336,168 @@ router.get("/overall-metrics", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch overall metrics",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
+
+// Money actually earned: fully paid orders count their total, part-paid
+// orders count what has been paid so far. Cancelled/refunded orders count 0.
+const EARNED_AMOUNT_SQL = `
+  CASE
+    WHEN o.status IN ('cancelled', 'refunded') THEN 0
+    WHEN o.payment_status = 'paid' THEN o.total_amount
+    WHEN o.payment_status = 'partial' THEN COALESCE(o.amount_paid, 0)
+    ELSE 0
+  END`;
+const EARNING_ORDER_SQL = `(o.status NOT IN ('cancelled', 'refunded') AND o.payment_status IN ('paid', 'partial'))`;
+
+const MONTH_LABELS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const pctChange = (current, previous) =>
+  previous > 0
+    ? parseFloat((((current - previous) / previous) * 100).toFixed(1))
+    : null;
+
+// GET /api/reports/earnings?year=YYYY - Earnings KPIs + monthly/yearly breakdown
+router.get(
+  "/earnings",
+  adminAuth,
+  [query("year").optional().isInt({ min: 2000, max: 2100 }).toInt()],
+  async (req, res) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res
+          .status(400)
+          .json({ success: false, message: "year must be between 2000 and 2100" });
+      }
+
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1; // 1-12
+      const year = req.query.year || currentYear;
+
+      // One row per (year, month) that has orders, for this year, last year
+      // and the selected report year.
+      const monthlyRes = await pool.query(
+        `SELECT
+           EXTRACT(YEAR FROM o.created_at)::int AS year,
+           EXTRACT(MONTH FROM o.created_at)::int AS month,
+           COALESCE(SUM(${EARNED_AMOUNT_SQL}), 0) AS earnings,
+           COUNT(*) FILTER (WHERE ${EARNING_ORDER_SQL})::int AS orders
+         FROM orders o
+         WHERE EXTRACT(YEAR FROM o.created_at)::int = ANY($1::int[])
+         GROUP BY 1, 2`,
+        [[currentYear, currentYear - 1, year, year - 1]]
+      );
+      const cell = (y, m) => {
+        const row = monthlyRes.rows.find((r) => r.year === y && r.month === m);
+        return {
+          earnings: row ? parseFloat(row.earnings) : 0,
+          orders: row ? row.orders : 0,
+        };
+      };
+      const sumMonths = (y, upToMonth) => {
+        let earnings = 0;
+        let orders = 0;
+        for (let m = 1; m <= upToMonth; m++) {
+          const c = cell(y, m);
+          earnings += c.earnings;
+          orders += c.orders;
+        }
+        return { earnings: parseFloat(earnings.toFixed(2)), orders };
+      };
+
+      const thisMonth = cell(currentYear, currentMonth);
+      const lastMonth =
+        currentMonth === 1 ? cell(currentYear - 1, 12) : cell(currentYear, currentMonth - 1);
+      const sameMonthLastYear = cell(currentYear - 1, currentMonth);
+      const yearToDate = sumMonths(currentYear, currentMonth);
+      const lastYearToDate = sumMonths(currentYear - 1, currentMonth);
+      const lastYearTotal = sumMonths(currentYear - 1, 12);
+
+      const yearlyRes = await pool.query(
+        `SELECT
+           EXTRACT(YEAR FROM o.created_at)::int AS year,
+           COALESCE(SUM(${EARNED_AMOUNT_SQL}), 0) AS earnings,
+           COUNT(*) FILTER (WHERE ${EARNING_ORDER_SQL})::int AS orders
+         FROM orders o
+         GROUP BY 1
+         ORDER BY 1`
+      );
+      const yearly = yearlyRes.rows.map((r, i, all) => {
+        const earnings = parseFloat(r.earnings);
+        const prev = i > 0 && all[i - 1].year === r.year - 1 ? parseFloat(all[i - 1].earnings) : 0;
+        return {
+          year: r.year,
+          earnings,
+          orders: r.orders,
+          averageOrderValue: r.orders > 0 ? parseFloat((earnings / r.orders).toFixed(2)) : 0,
+          changePct: pctChange(earnings, prev),
+        };
+      });
+      const allTime = yearly.reduce(
+        (acc, y) => ({ earnings: acc.earnings + y.earnings, orders: acc.orders + y.orders }),
+        { earnings: 0, orders: 0 }
+      );
+
+      const monthly = MONTH_LABELS.map((label, i) => {
+        const m = i + 1;
+        const c = cell(year, m);
+        const prev = cell(year - 1, m);
+        return {
+          month: m,
+          label,
+          earnings: c.earnings,
+          orders: c.orders,
+          averageOrderValue: c.orders > 0 ? parseFloat((c.earnings / c.orders).toFixed(2)) : 0,
+          previousYearEarnings: prev.earnings,
+          changePct: pctChange(c.earnings, prev.earnings),
+        };
+      });
+      const yearTotal = sumMonths(year, 12);
+
+      res.json({
+        success: true,
+        message: "Earnings retrieved successfully",
+        data: {
+          currency: "GHS",
+          generatedAt: now.toISOString(),
+          kpis: {
+            currentYear,
+            currentMonth,
+            thisMonth: { ...thisMonth, changePct: pctChange(thisMonth.earnings, lastMonth.earnings) },
+            lastMonth,
+            sameMonthLastYear,
+            yearToDate: { ...yearToDate, changePct: pctChange(yearToDate.earnings, lastYearToDate.earnings) },
+            lastYearToDate,
+            lastYearTotal,
+            allTime: { earnings: parseFloat(allTime.earnings.toFixed(2)), orders: allTime.orders },
+          },
+          report: {
+            year,
+            total: {
+              ...yearTotal,
+              averageOrderValue:
+                yearTotal.orders > 0 ? parseFloat((yearTotal.earnings / yearTotal.orders).toFixed(2)) : 0,
+              previousYearEarnings: sumMonths(year - 1, 12).earnings,
+              changePct: pctChange(yearTotal.earnings, sumMonths(year - 1, 12).earnings),
+            },
+            monthly,
+          },
+          yearly,
+        },
+      });
+    } catch (error) {
+      console.error("Error fetching earnings:", error);
+      res.status(500).json({ success: false, message: "Failed to fetch earnings" });
+    }
+  }
+);
 
 // GET /api/reports/sales-trends - Get sales trends over time
 router.get("/sales-trends", adminAuth, async (req, res) => {
@@ -400,7 +571,7 @@ router.get("/sales-trends", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch sales trends",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -521,7 +692,7 @@ router.get("/inventory-status", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch inventory status",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -715,7 +886,7 @@ router.get("/inventory-summary", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch inventory summary",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -822,7 +993,7 @@ router.get("/customer-insights", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch customer insights",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

@@ -30,6 +30,7 @@ const categoriesRoutes = require("./routes/categories");
 const productVariantsRoutes = require("./routes/product-variants");
 const reportsRoutes = require("./routes/reports");
 const reviewsRoutes = require("./routes/reviews");
+const contactRoutes = require("./routes/contact");
 
 // Swagger documentation
 const swaggerUi = require("swagger-ui-express");
@@ -73,13 +74,19 @@ app.use(
   "/api/payments/paystack/webhook",
   express.raw({ type: "application/json" })
 );
-app.use(express.json()); // Parse JSON bodies
-app.use(express.urlencoded({ extended: true })); // Parse URL-encoded bodies
+app.use(express.json({ limit: "1mb" })); // Parse JSON bodies
+app.use(express.urlencoded({ extended: true, limit: "1mb" })); // Parse URL-encoded bodies
 
 // Session middleware for OAuth (short-lived sessions, MemoryStore is acceptable)
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || "your-session-secret-key",
+    // A guessable default would let anyone forge session cookies. If the env
+    // var is missing, use a random per-process secret (sessions here only
+    // carry the short OAuth handshake) and warn loudly.
+    secret:
+      process.env.SESSION_SECRET ||
+      (console.warn("⚠️  SESSION_SECRET is not set; using a random secret"),
+      require("crypto").randomBytes(32).toString("hex")),
     resave: false,
     saveUninitialized: true, // Force session creation for new users
     cookie: {
@@ -114,16 +121,23 @@ app.use("/api/categories", categoriesRoutes);
 app.use("/api/product-variants", productVariantsRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/reviews", reviewsRoutes);
+app.use("/api/contact", contactRoutes);
 
-// Swagger documentation
-app.use(
-  "/api-docs",
-  swaggerUi.serve,
-  swaggerUi.setup(swaggerSpecs, {
-    customCss: ".swagger-ui .topbar { display: none }",
-    customSiteTitle: "JoanTee API Documentation",
-  })
-);
+// Swagger documentation: a full map of the API, so off in production unless
+// ENABLE_API_DOCS=true is set.
+if (
+  process.env.NODE_ENV !== "production" ||
+  process.env.ENABLE_API_DOCS === "true"
+) {
+  app.use(
+    "/api-docs",
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpecs, {
+      customCss: ".swagger-ui .topbar { display: none }",
+      customSiteTitle: "JoanTee API Documentation",
+    })
+  );
+}
 
 // Test route
 app.get("/", (req, res) => {
@@ -140,26 +154,6 @@ app.get("/health", (req, res) => {
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
   });
-});
-
-// Database test route
-app.get("/db-test", async (req, res) => {
-  try {
-    const result = await pool.query(
-      "SELECT NOW() as current_time, version() as db_version"
-    );
-    res.json({
-      message: "Database connection successful!",
-      data: result.rows[0],
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    res.status(500).json({
-      message: "Database connection failed",
-      error: error.message,
-      timestamp: new Date().toISOString(),
-    });
-  }
 });
 
 // Start server only if not in Vercel environment

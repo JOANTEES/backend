@@ -1,6 +1,7 @@
 const express = require("express");
 const { Pool } = require("pg");
-const { auth } = require("../middleware/auth");
+const { adminAuth } = require("../middleware/auth");
+const { publicFormLimiter } = require("../middleware/rateLimit");
 const jwt = require("jsonwebtoken");
 require("dotenv").config();
 
@@ -11,6 +12,20 @@ const pool = new Pool({
     rejectUnauthorized: false,
   },
 });
+
+const MAX_REVIEW_LENGTH = 1000;
+const MAX_NAME_LENGTH = 60;
+
+// Clamp page/limit from the query string so ?limit=99999999 can't make the
+// database return the whole table.
+function paging(query, defaultLimit, maxLimit) {
+  const page = Math.max(1, parseInt(query.page) || 1);
+  const limit = Math.min(
+    maxLimit,
+    Math.max(1, parseInt(query.limit) || defaultLimit)
+  );
+  return { page, limit, offset: (page - 1) * limit };
+}
 
 // Helper function to check for inappropriate keywords
 async function checkForInappropriateContent(text) {
@@ -87,11 +102,11 @@ async function checkForInappropriateContent(text) {
  */
 router.get("/", async (req, res) => {
   try {
-    const { page = 1, limit = 10 } = req.query;
-    const offset = (page - 1) * limit;
+    const { page, limit, offset } = paging(req.query, 10, 50);
 
+    // Public list: no user_id / flag_reason, only what the site displays.
     const result = await pool.query(
-      `SELECT r.*, 
+      `SELECT r.id, r.rating, r.review_text, r.is_approved, r.is_flagged, r.created_at,
               COALESCE(u.first_name || ' ' || u.last_name, r.guest_name) as display_name,
               CASE WHEN u.id IS NOT NULL THEN true ELSE false END as is_authenticated_user
        FROM reviews r
@@ -176,7 +191,7 @@ router.get("/", async (req, res) => {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post("/", async (req, res) => {
+router.post("/", publicFormLimiter, async (req, res) => {
   try {
     // Optionally verify token if provided
     const token = req.header("Authorization")?.replace("Bearer ", "");
@@ -205,29 +220,41 @@ router.post("/", async (req, res) => {
       }
     }
 
-    const { rating, review_text, guest_name } = req.body;
+    const rating = Number(req.body?.rating);
+    const review_text =
+      typeof req.body?.review_text === "string" ? req.body.review_text : "";
+    const rawGuestName =
+      typeof req.body?.guest_name === "string" ? req.body.guest_name.trim() : "";
     const user_id = req.user ? req.user.id : null;
+    // Guests may leave the name blank; show them as "Guest".
+    const guest_name = user_id ? null : rawGuestName || "Guest";
 
     // Validation
-    if (!rating || rating < 1 || rating > 5) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({
         success: false,
-        message: "Rating must be between 1 and 5",
+        message: "Rating must be a whole number between 1 and 5",
       });
     }
 
-    if (!review_text || review_text.trim().length === 0) {
+    if (review_text.trim().length < 3) {
       return res.status(400).json({
         success: false,
-        message: "Review text is required",
+        message: "Please write a few words about your experience.",
       });
     }
 
-    // If no user_id, guest_name is required
-    if (!user_id && (!guest_name || guest_name.trim().length === 0)) {
+    if (review_text.length > MAX_REVIEW_LENGTH) {
       return res.status(400).json({
         success: false,
-        message: "Guest name is required when not signed in",
+        message: `Review must be ${MAX_REVIEW_LENGTH} characters or fewer`,
+      });
+    }
+
+    if (guest_name && guest_name.length > MAX_NAME_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: `Name must be ${MAX_NAME_LENGTH} characters or fewer`,
       });
     }
 
@@ -236,7 +263,7 @@ router.post("/", async (req, res) => {
 
     const reviewData = {
       user_id,
-      guest_name: guest_name ? guest_name.trim() : null,
+      guest_name,
       rating,
       review_text: review_text.trim(),
       is_approved: !contentCheck.isInappropriate,
@@ -332,10 +359,14 @@ router.post("/", async (req, res) => {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post("/:id/flag", async (req, res) => {
+router.post("/:id/flag", publicFormLimiter, async (req, res) => {
   try {
-    const reviewId = req.params.id;
-    const { reason } = req.body;
+    const reviewId = parseInt(req.params.id);
+    if (isNaN(reviewId)) {
+      return res.status(400).json({ success: false, message: "Invalid review ID" });
+    }
+    const reason =
+      typeof req.body?.reason === "string" ? req.body.reason.slice(0, 200) : "";
 
     // Check if review exists
     const reviewResult = await pool.query(
@@ -437,17 +468,10 @@ router.post("/:id/flag", async (req, res) => {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get("/admin", auth, async (req, res) => {
+router.get("/admin", adminAuth, async (req, res) => {
   try {
-    if (req.user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Admin access required",
-      });
-    }
-
-    const { page = 1, limit = 20, filter = "all" } = req.query;
-    const offset = (page - 1) * limit;
+    const { page, limit, offset } = paging(req.query, 100, 500);
+    const filter = String(req.query.filter || "all");
 
     let whereClause = "";
     let queryParams = [limit, offset];
@@ -557,16 +581,12 @@ router.get("/admin", auth, async (req, res) => {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.put("/admin/:id/approve", auth, async (req, res) => {
+router.put("/admin/:id/approve", adminAuth, async (req, res) => {
   try {
-    if (req.user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Admin access required",
-      });
+    const reviewId = parseInt(req.params.id);
+    if (isNaN(reviewId)) {
+      return res.status(400).json({ success: false, message: "Invalid review ID" });
     }
-
-    const reviewId = req.params.id;
 
     const result = await pool.query(
       "UPDATE reviews SET is_approved = true, is_flagged = false, flag_reason = null, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *",
@@ -635,16 +655,12 @@ router.put("/admin/:id/approve", auth, async (req, res) => {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.delete("/admin/:id", auth, async (req, res) => {
+router.delete("/admin/:id", adminAuth, async (req, res) => {
   try {
-    if (req.user.role !== "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Admin access required",
-      });
+    const reviewId = parseInt(req.params.id);
+    if (isNaN(reviewId)) {
+      return res.status(400).json({ success: false, message: "Invalid review ID" });
     }
-
-    const reviewId = req.params.id;
 
     const result = await pool.query(
       "DELETE FROM reviews WHERE id = $1 RETURNING *",

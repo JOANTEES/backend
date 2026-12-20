@@ -37,7 +37,7 @@ router.get("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching brands",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -85,7 +85,7 @@ router.get("/:id", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching brand",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -156,7 +156,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Server error while creating brand",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -291,7 +291,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating brand",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -351,7 +351,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while deleting brand",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   } finally {
     client?.release();

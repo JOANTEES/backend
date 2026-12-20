@@ -28,7 +28,7 @@ router.get("/", adminAuth, async (req, res) => {
     console.error("Error fetching users:", error);
     res.status(500).json({
       message: "Server error while fetching users",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -63,7 +63,7 @@ router.get("/:id", adminAuth, async (req, res) => {
     console.error("Error fetching user:", error);
     res.status(500).json({
       message: "Server error while fetching user",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -180,7 +180,7 @@ router.put(
       console.error("Error updating user:", error);
       return res.status(500).json({
         message: "Server error while updating user",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -219,7 +219,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
       .status(500)
       .json({
         message: "Server error while deleting user",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
   }
 });
@@ -264,7 +264,7 @@ router.patch("/:id/status", adminAuth, async (req, res) => {
       .status(500)
       .json({
         message: "Server error while updating user status",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
   }
 });

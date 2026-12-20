@@ -172,7 +172,7 @@ router.get("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching products",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -277,7 +277,7 @@ router.get("/:id", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching product",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -476,7 +476,7 @@ router.post(
       console.error("Error creating product:", error);
       res.status(500).json({
         message: "Server error while creating product",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -755,7 +755,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating product",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -806,7 +806,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while deleting product",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
