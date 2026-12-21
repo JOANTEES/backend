@@ -1,5 +1,6 @@
 const express = require("express");
 const { Pool } = require("pg");
+const { adminAuth } = require("../middleware/auth");
 require("dotenv").config();
 
 const router = express.Router();
@@ -9,7 +10,7 @@ const pool = new Pool({
 });
 
 // GET /api/dashboard/stats
-router.get("/stats", async (_req, res) => {
+router.get("/stats", adminAuth, async (_req, res) => {
   try {
     const [
       usersCount,
@@ -43,7 +44,7 @@ router.get("/stats", async (_req, res) => {
     console.error("Error fetching dashboard stats:", error);
     return res
       .status(500)
-      .json({ message: "Server error fetching stats", error: error.message });
+      .json({ message: "Server error fetching stats" });
   }
 });
 

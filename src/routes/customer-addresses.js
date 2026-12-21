@@ -68,7 +68,7 @@ router.get("/", authenticateUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch addresses",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -144,7 +144,7 @@ router.get("/:id", authenticateUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch address",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -265,7 +265,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Failed to create address",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -475,7 +475,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Failed to update address",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -525,7 +525,7 @@ router.delete("/:id", authenticateUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to delete address",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -577,7 +577,7 @@ router.put("/:id/set-default", authenticateUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to set default address",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

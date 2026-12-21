@@ -25,7 +25,7 @@ router.get("/", adminAuth, async (_req, res) => {
     console.error("Error fetching bookings:", error);
     return res.status(500).json({
       message: "Server error while fetching bookings",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -104,7 +104,7 @@ router.post(
       console.error("Error creating booking:", error);
       return res.status(500).json({
         message: "Server error while creating booking",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -139,7 +139,7 @@ router.patch(
       console.error("Error updating booking status:", error);
       return res.status(500).json({
         message: "Server error while updating booking status",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -162,7 +162,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     console.error("Error deleting booking:", error);
     return res.status(500).json({
       message: "Server error while deleting booking",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

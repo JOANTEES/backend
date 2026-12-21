@@ -7,6 +7,10 @@ const { body, validationResult } = require("express-validator");
 const { Pool } = require("pg");
 const { Resend } = require("resend"); // Added for password reset
 const emailService = require("../utils/emailService"); // Added for email notifications
+const {
+  authLimiter,
+  passwordResetLimiter,
+} = require("../middleware/rateLimit");
 require("dotenv").config();
 
 const router = express.Router();
@@ -70,6 +74,7 @@ const getResetTokenExpiration = () => {
 // Register user
 router.post(
   "/register",
+  authLimiter,
   [
     body("email").isEmail().normalizeEmail(),
     body("password").isLength({ min: 6 }),
@@ -185,6 +190,7 @@ router.post(
 // Login user
 router.post(
   "/login",
+  authLimiter,
   [body("email").isEmail().normalizeEmail(), body("password").notEmpty()],
   async (req, res) => {
     try {
@@ -326,7 +332,7 @@ router.get("/profile", async (req, res) => {
 });
 
 // Refresh access token
-router.post("/refresh", async (req, res) => {
+router.post("/refresh", authLimiter, async (req, res) => {
   try {
     const { refreshToken } = req.body;
 
@@ -426,12 +432,19 @@ function resolveRedirectBase(req) {
   const fallback = process.env.FRONTEND_URL || "http://localhost:3000";
   const nextParam = (req.query?.next || req.query?.state || "").toString();
 
-  // If next is a full URL and starts with an allowed origin, allow it
-  if (
-    nextParam &&
-    allowedOrigins.some((origin) => nextParam.startsWith(origin))
-  ) {
-    return nextParam;
+  // Only redirect to an exact allowed origin. A prefix check would accept
+  // "https://site.com.evil.tld" or "https://site.com@evil.tld" and hand the
+  // user's tokens to an attacker.
+  if (nextParam) {
+    try {
+      const nextOrigin = new URL(nextParam).origin;
+      const match = allowedOrigins.find(
+        (origin) => new URL(origin).origin === nextOrigin
+      );
+      if (match) return nextOrigin;
+    } catch {
+      // Not a valid absolute URL: fall through to the defaults.
+    }
   }
 
   // If state indicates admin, choose appropriate admin origin based on environment
@@ -560,6 +573,7 @@ router.get("/oauth/user", async (req, res) => {
 // Forgot Password - Send reset email
 router.post(
   "/forgot-password",
+  passwordResetLimiter,
   [
     body("email")
       .isEmail()
@@ -624,10 +638,6 @@ router.post(
       // Generate reset token
       const resetToken = generateResetToken();
       const resetTokenExpiresAt = getResetTokenExpiration();
-      console.log("🔑 [FORGOT-PASSWORD] Generated reset token:", {
-        token: resetToken.substring(0, 10) + "...",
-        expires_at: resetTokenExpiresAt,
-      });
 
       // Store reset token in database
       await pool.query(
@@ -751,7 +761,7 @@ router.post(
       }
     } catch (error) {
       console.error("❌ [FORGOT-PASSWORD] Server error:", {
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
         stack: error.stack,
         name: error.name,
       });
@@ -764,7 +774,7 @@ router.post(
 );
 
 // Verify Reset Token - Check if token is valid
-router.post("/verify-reset-token", async (req, res) => {
+router.post("/verify-reset-token", passwordResetLimiter, async (req, res) => {
   try {
     const { token } = req.body;
 
@@ -820,6 +830,7 @@ router.post("/verify-reset-token", async (req, res) => {
 // Reset Password - Reset password with token
 router.post(
   "/reset-password",
+  passwordResetLimiter,
   [
     body("token").notEmpty().withMessage("Reset token is required"),
     body("password")
@@ -870,7 +881,8 @@ router.post(
 
       // Update password and clear reset token
       await pool.query(
-        "UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+        // Also revoke the refresh token so a stolen session ends with the reset.
+        "UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires_at = NULL, refresh_token = NULL, refresh_token_expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
         [hashedPassword, userData.id]
       );
 

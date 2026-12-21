@@ -70,7 +70,7 @@ router.get("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching delivery zones",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -121,7 +121,7 @@ router.get("/:id", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching delivery zone",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -190,7 +190,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Server error while creating delivery zone",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -335,7 +335,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating delivery zone",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -386,7 +386,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while deleting delivery zone",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -421,7 +421,7 @@ router.get("/admin", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching delivery zones",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -509,7 +509,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Server error while adding area to delivery zone",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -557,7 +557,7 @@ router.delete("/:id/areas/:areaId", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while removing area from delivery zone",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -616,7 +616,7 @@ router.get("/:id/areas", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching delivery zone areas",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

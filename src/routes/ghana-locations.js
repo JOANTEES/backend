@@ -26,7 +26,7 @@ router.get("/regions", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch regions",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -63,7 +63,7 @@ router.get("/cities", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch cities",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -100,7 +100,7 @@ router.get("/cities/:regionId", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch cities",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

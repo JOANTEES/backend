@@ -331,6 +331,51 @@ class EmailService {
     }
   }
 
+  // Tell active admins a visitor sent a message from the website contact form.
+  // Every visitor-supplied value is HTML-escaped before it goes in the email.
+  async sendContactMessageNotification(msg) {
+    if (!resend) return false;
+    const esc = (v) =>
+      String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    try {
+      const admins = await pool.query(
+        "SELECT email FROM users WHERE role = 'admin' AND is_active = true"
+      );
+      if (admins.rows.length === 0) return true;
+
+      const { error } = await resend.emails.send({
+        from: this.from,
+        to: admins.rows.map((a) => a.email),
+        replyTo: msg.email,
+        // Strip line breaks so a visitor can't inject extra email headers.
+        subject: `New website message: ${String(
+          msg.subject || "No subject"
+        ).replace(/[\r\n]+/g, " ")}`,
+        html: `
+          <h2>New message from joantee.com</h2>
+          <p><strong>From:</strong> ${esc(msg.name)} &lt;${esc(msg.email)}&gt;</p>
+          ${msg.phone ? `<p><strong>Phone:</strong> ${esc(msg.phone)}</p>` : ""}
+          <p><strong>Subject:</strong> ${esc(msg.subject || "No subject")}</p>
+          <p style="white-space:pre-wrap">${esc(msg.message)}</p>
+          <p style="color:#888">Reply to this email to answer, or open Messages in the admin dashboard.</p>
+        `,
+      });
+      if (error) {
+        console.error("❌ [EMAIL] Contact notification failed:", error);
+        return false;
+      }
+      return true;
+    } catch (error) {
+      console.error("❌ [EMAIL] Contact notification error:", error);
+      return false;
+    }
+  }
+
   // Test email functionality
   async sendTestEmail(to) {
     if (!resend) {

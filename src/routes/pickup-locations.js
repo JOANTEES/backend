@@ -63,7 +63,7 @@ router.get("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch pickup locations",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -138,7 +138,7 @@ router.get("/:id", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch pickup location",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -267,7 +267,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Failed to create pickup location",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -510,7 +510,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Failed to update pickup location",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -561,7 +561,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to delete pickup location",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -621,7 +621,7 @@ router.get("/admin", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch pickup locations",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

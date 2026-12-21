@@ -567,7 +567,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Failed to create order",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -657,7 +657,7 @@ router.get("/", authenticateUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch orders",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -794,7 +794,7 @@ router.get("/:id(\\d+)", authenticateUser, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to fetch order",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -905,7 +905,7 @@ router.get("/admin", adminAuth, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch admin orders",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -1224,7 +1224,7 @@ router.post("/:id/pay/initialize", authenticateUser, async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to initialize payment",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });

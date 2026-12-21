@@ -1,7 +1,8 @@
 const express = require("express");
 const { Pool } = require("pg");
 const { body, validationResult } = require("express-validator");
-const { adminAuth } = require("../middleware/auth");
+const { auth, adminAuth } = require("../middleware/auth");
+const crypto = require("crypto");
 const emailService = require("../utils/emailService");
 require("dotenv").config();
 
@@ -10,6 +11,48 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
 });
+
+// Paystack inline checkout lets the browser choose the amount, so a "success"
+// from Paystack only proves *a* payment happened. Before marking anything paid,
+// check the charge succeeded, is in GHS, and covers what this reference owes.
+async function checkPaystackCharge(data) {
+  if (!data || data.status !== "success") {
+    return { ok: false, reason: "Transaction was not successful" };
+  }
+  if ((data.currency || "GHS") !== "GHS") {
+    return { ok: false, reason: "Unexpected currency" };
+  }
+  const paidPesewas = Math.round(Number(data.amount || 0));
+
+  let expected = null;
+  const orderRes = await pool.query(
+    "SELECT total_amount FROM orders WHERE payment_reference = $1",
+    [data.reference]
+  );
+  if (orderRes.rows.length > 0) {
+    expected = orderRes.rows[0].total_amount;
+  } else {
+    let sessionRes = await pool.query(
+      "SELECT total_amount FROM checkout_sessions WHERE payment_reference = $1 ORDER BY created_at DESC LIMIT 1",
+      [data.reference]
+    );
+    const metaSessionId = parseInt(data.metadata?.session_id);
+    if (sessionRes.rows.length === 0 && !isNaN(metaSessionId)) {
+      sessionRes = await pool.query(
+        "SELECT total_amount FROM checkout_sessions WHERE id = $1",
+        [metaSessionId]
+      );
+    }
+    if (sessionRes.rows.length > 0) expected = sessionRes.rows[0].total_amount;
+  }
+
+  // Bookings accept part-payments and are tallied separately, so no total
+  // is enforced when the reference is not tied to an order or session.
+  if (expected !== null && paidPesewas < Math.round(Number(expected) * 100)) {
+    return { ok: false, reason: "Amount paid is less than the amount due" };
+  }
+  return { ok: true };
+}
 
 // Note: Payment creation is now automatic when bookings/orders are created
 // Use PATCH /api/payments/:id/add-payment to add partial payments
@@ -65,21 +108,15 @@ router.post(
       console.error("Error initializing Paystack:", error);
       return res.status(500).json({
         message: "Server error initializing Paystack",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
 );
 
 // POST /api/payments/paystack/initialize-session - prepare inline-only session (no server init)
-router.post("/paystack/initialize-session", async (req, res) => {
+router.post("/paystack/initialize-session", auth, async (req, res) => {
   try {
-    // Require auth via header token if middleware not applied globally
-    const authHeader =
-      req.header("authorization") || req.header("Authorization");
-    if (!authHeader) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
-    }
 
     const { sessionId } = req.body || {};
     if (!sessionId || isNaN(parseInt(sessionId))) {
@@ -93,8 +130,8 @@ router.post("/paystack/initialize-session", async (req, res) => {
       `SELECT cs.*, u.email as customer_email
          FROM checkout_sessions cs
          JOIN users u ON u.id = cs.user_id
-         WHERE cs.id = $1 AND cs.status = 'pending'`,
-      [parseInt(sessionId)]
+         WHERE cs.id = $1 AND cs.status = 'pending' AND cs.user_id = $2`,
+      [parseInt(sessionId), req.user.id]
     );
     if (sessionRes.rows.length === 0) {
       return res.status(404).json({
@@ -140,16 +177,30 @@ router.post(
       if (!secret) return res.status(500).end();
 
       // Verify signature
-      const crypto = require("crypto");
       const hash = crypto
         .createHmac("sha512", secret)
         .update(req.body)
         .digest("hex");
-      if (hash !== signature) return res.status(401).end();
+      if (
+        typeof signature !== "string" ||
+        signature.length !== hash.length ||
+        !crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(signature))
+      ) {
+        return res.status(401).end();
+      }
 
       const event = JSON.parse(req.body.toString());
       if (event?.event === "charge.success") {
         const data = event.data;
+        const check = await checkPaystackCharge(data);
+        if (!check.ok) {
+          console.warn("[WEBHOOK] Charge not applied", {
+            reference: data?.reference,
+            reason: check.reason,
+          });
+          // 200 so Paystack stops retrying; nothing was marked paid.
+          return res.sendStatus(200);
+        }
         const reference = data.reference;
         const customerEmail = data.customer?.email;
         const amount = Number(data.amount) / 100;
@@ -491,6 +542,14 @@ router.get("/paystack/callback", async (req, res) => {
     if (!verifyRes.ok || !verifyJson.status) {
       return res.status(502).send("Verification failed");
     }
+    const callbackCheck = await checkPaystackCharge(verifyJson.data);
+    if (!callbackCheck.ok) {
+      console.warn("[CALLBACK] Charge not applied", {
+        reference,
+        reason: callbackCheck.reason,
+      });
+      return res.redirect(302, process.env.PAYSTACK_FAILURE_URL || "/");
+    }
 
     // Find order by reference
     const orderRes = await pool.query(
@@ -779,7 +838,17 @@ router.post("/paystack/verify", async (req, res) => {
       return res.status(502).json({
         success: false,
         message: "Verification failed",
-        error: verifyJson,
+      });
+    }
+    const verifyCheck = await checkPaystackCharge(verifyJson.data);
+    if (!verifyCheck.ok) {
+      console.warn("[VERIFY] Charge not applied", {
+        reference,
+        reason: verifyCheck.reason,
+      });
+      return res.status(402).json({
+        success: false,
+        message: verifyCheck.reason,
       });
     }
 
@@ -1176,7 +1245,7 @@ router.patch(
       console.error("Error adding payment:", error);
       return res.status(500).json({
         message: "Server error while adding payment",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -1202,7 +1271,7 @@ router.get("/", adminAuth, async (req, res) => {
     console.error("Error fetching payments:", error);
     return res.status(500).json({
       message: "Server error while fetching payments",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -1262,7 +1331,7 @@ router.patch(
       console.error("Error updating payment status:", error);
       return res.status(500).json({
         message: "Server error while updating payment status",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }

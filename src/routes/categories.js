@@ -55,7 +55,7 @@ router.get("/", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching categories",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -93,7 +93,7 @@ router.get("/flat", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching categories",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -145,7 +145,7 @@ router.get("/:id", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching category",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -193,7 +193,7 @@ router.get("/:id/children", async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while fetching subcategories",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   }
 });
@@ -296,7 +296,7 @@ router.post(
       res.status(500).json({
         success: false,
         message: "Server error while creating category",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -474,7 +474,7 @@ router.put(
       res.status(500).json({
         success: false,
         message: "Server error while updating category",
-        error: error.message,
+        error: process.env.NODE_ENV === "production" ? undefined : error.message,
       });
     }
   }
@@ -542,7 +542,7 @@ router.delete("/:id", adminAuth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Server error while deleting category",
-      error: error.message,
+      error: process.env.NODE_ENV === "production" ? undefined : error.message,
     });
   } finally {
     client?.release();
