@@ -461,6 +461,43 @@ router.get(
       });
       const yearTotal = sumMonths(year, 12);
 
+      // Best sellers: units sold on paid / part-paid orders (not cancelled or
+      // refunded). order_items keeps the name and image at time of sale, so
+      // renamed or deleted products still show.
+      const topProductsSql = `
+        SELECT
+          oi.product_id,
+          COALESCE(p.name, MAX(oi.product_name)) AS name,
+          MAX(oi.product_image_url) AS image_url,
+          SUM(oi.quantity)::int AS units,
+          COALESCE(SUM(oi.subtotal), 0) AS revenue,
+          COUNT(DISTINCT o.id)::int AS orders
+        FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
+        LEFT JOIN products p ON p.id = oi.product_id
+        WHERE ${EARNING_ORDER_SQL}
+          AND o.created_at >= $1::date AND o.created_at < $2::date
+        GROUP BY oi.product_id, p.name
+        ORDER BY units DESC, revenue DESC
+        LIMIT 10`;
+      const pad = (n) => String(n).padStart(2, "0");
+      const monthStart = `${currentYear}-${pad(currentMonth)}-01`;
+      const nextMonthStart =
+        currentMonth === 12 ? `${currentYear + 1}-01-01` : `${currentYear}-${pad(currentMonth + 1)}-01`;
+      const [topYearRes, topMonthRes] = await Promise.all([
+        pool.query(topProductsSql, [`${year}-01-01`, `${year + 1}-01-01`]),
+        pool.query(topProductsSql, [monthStart, nextMonthStart]),
+      ]);
+      const mapTop = (rows) =>
+        rows.map((r) => ({
+          productId: r.product_id,
+          name: r.name,
+          imageUrl: r.image_url,
+          units: r.units,
+          revenue: parseFloat(r.revenue),
+          orders: r.orders,
+        }));
+
       res.json({
         success: true,
         message: "Earnings retrieved successfully",
@@ -488,7 +525,9 @@ router.get(
               changePct: pctChange(yearTotal.earnings, sumMonths(year - 1, 12).earnings),
             },
             monthly,
+            topProducts: mapTop(topYearRes.rows),
           },
+          topProductsThisMonth: mapTop(topMonthRes.rows),
           yearly,
         },
       });
