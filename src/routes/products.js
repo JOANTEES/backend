@@ -66,7 +66,10 @@ router.get("/", async (req, res) => {
             ORDER BY pv.image_url
           ) FILTER (WHERE pv.image_url IS NOT NULL AND pv.is_active = true),
           ARRAY[]::TEXT[]
-        ) as variant_images
+        ) as variant_images,
+        -- Stock lives on variants; this is what the storefront adds up.
+        COALESCE(SUM(pv.stock_quantity) FILTER (WHERE pv.is_active = true), 0)::int as total_stock,
+        COUNT(pv.id) FILTER (WHERE pv.is_active = true)::int as variant_count
       FROM products p
       LEFT JOIN brands b ON p.brand_id = b.id
       LEFT JOIN categories c ON p.category_id = c.id
@@ -121,6 +124,8 @@ router.get("/", async (req, res) => {
         requiresSpecialDelivery: product.requires_special_delivery,
         deliveryEligible: product.delivery_eligible,
         pickupEligible: product.pickup_eligible,
+        totalStock: product.total_stock,
+        variantCount: product.variant_count,
         createdAt: product.created_at,
       };
     });

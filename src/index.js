@@ -31,6 +31,7 @@ const productVariantsRoutes = require("./routes/product-variants");
 const reportsRoutes = require("./routes/reports");
 const reviewsRoutes = require("./routes/reviews");
 const contactRoutes = require("./routes/contact");
+const siteSettingsRoutes = require("./routes/site-settings");
 
 // Swagger documentation
 const swaggerUi = require("swagger-ui-express");
@@ -122,6 +123,7 @@ app.use("/api/product-variants", productVariantsRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/reviews", reviewsRoutes);
 app.use("/api/contact", contactRoutes);
+app.use("/api/site-settings", siteSettingsRoutes);
 
 // Swagger documentation: a full map of the API, so off in production unless
 // ENABLE_API_DOCS=true is set.
